@@ -3,4 +3,6 @@ venv/
 __pycache__/
 *.pyc
 .DS_Store
-data/
+data/*
+!data/member_profile_sample.txt
+!data/redemption_feed.json
