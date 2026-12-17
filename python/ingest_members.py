@@ -20,11 +20,27 @@ load_dotenv()
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 
-SOURCE_FILES = {
-    "USA": DATA_DIR / "USA.csv",
-    "IND": DATA_DIR / "IND.csv",
-    "AUS": DATA_DIR / "AUS.xlsx"
+# Matches both sample names (USA.csv) and dated names (USA_20261217_103000.csv).
+SOURCE_PATTERNS = {
+    "USA": ["USA*.csv"],
+    "IND": ["IND*.csv"],
+    "AUS": ["AUS*.xlsx"]
 }
+
+HD_PATTERNS = ["member_profile*.txt", "SKYPOINTS_MEMBERS_*.dat"]
+
+
+def find_files(patterns):
+
+    files = sorted(
+        path for pattern in patterns for path in DATA_DIR.glob(pattern)
+    )
+
+    if not files:
+        raise FileNotFoundError(f"No file matching {patterns} in {DATA_DIR}")
+
+    return files
+
 
 TABLE_NAME = "SKYPOINTS_DB.RAW.MEMBER_PROFILE_RAW"
 
@@ -547,40 +563,29 @@ def main():
 
         connection = get_connection()
 
-        for country, file_path in SOURCE_FILES.items():
+        for country, patterns in SOURCE_PATTERNS.items():
 
-            print(
-                f"\nProcessing {country} feed..."
-            )
+            for file_path in find_files(patterns):
 
-            df = read_source_file(
-                country,
-                file_path
-            )
+                print(f"\nProcessing {file_path.name}...")
 
-            print(
-                f"Source records found: {len(df)}"
-            )
+                df = read_source_file(country, file_path)
 
-            loaded = load_raw_records(
-                connection,
-                country,
-                file_path,
-                df
-            )
+                print(f"Source records found: {len(df)}")
 
-            total_loaded += loaded
+                total_loaded += load_raw_records(
+                    connection,
+                    country,
+                    file_path,
+                    df
+                )
 
-            print("\nProcessing H/D member feed...")
+        # The H/D feed is loaded once, outside the country loop.
+        for hd_file in find_files(HD_PATTERNS):
 
-            hd_file = DATA_DIR / "member_profile_sample.txt"
+            print(f"\nProcessing {hd_file.name}...")
 
-            hd_loaded = load_hd_raw_records(
-                connection,
-                hd_file
-            )
-
-            total_loaded += hd_loaded
+            total_loaded += load_hd_raw_records(connection, hd_file)
 
         print("\n================================")
         print("MEMBER INGESTION COMPLETED")

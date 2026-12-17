@@ -10,7 +10,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-JSON_FILE = BASE_DIR / "data" / "redemption_feed.json"
+DATA_DIR = BASE_DIR / "data"
+PATTERNS = ["redemption*.json", "SKYPOINTS_REDEMPTIONS_*.json"]
 
 
 def get_connection():
@@ -25,7 +26,7 @@ def get_connection():
     )
 
 
-def ingest_redemptions():
+def ingest_redemptions(JSON_FILE):
     if not JSON_FILE.exists():
         raise FileNotFoundError(f"File not found: {JSON_FILE}")
 
@@ -45,7 +46,7 @@ def ingest_redemptions():
             FROM SKYPOINTS_DB.RAW.REDEMPTION_RAW
             WHERE SOURCE_FILE = %s
               AND BATCH_ID = %s
-        """, ("redemption_feed.json", batch_id))
+        """, (JSON_FILE.name, batch_id))
 
         existing_count = cursor.fetchone()[0]
 
@@ -59,7 +60,7 @@ def ingest_redemptions():
             SELECT PARSE_JSON(%s), %s, %s
         """, (
             json.dumps(payload),
-            "redemption_feed.json",
+            JSON_FILE.name,
             batch_id
         ))
 
@@ -76,4 +77,8 @@ def ingest_redemptions():
 
 
 if __name__ == "__main__":
-    ingest_redemptions()
+    files = sorted(path for pattern in PATTERNS for path in DATA_DIR.glob(pattern))
+    if not files:
+        raise FileNotFoundError(f"No redemption file in {DATA_DIR}")
+    for json_file in files:
+        ingest_redemptions(json_file)
