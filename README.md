@@ -48,7 +48,7 @@ SkyPoints-Data-Engineering/
 └── README.md
 ```
 
-**Note:** Input sample files are maintained locally in the `data/` directory and excluded from GitHub using `.gitignore`.
+**Note:** `data/` holds the two samples from the assessment PDF. Place `USA.csv`, `IND.csv` and `AUS.xlsx` there too; they are not committed.
 
 ---
 
@@ -90,6 +90,10 @@ Member tables:
 - `CURATED.TABLE_INDIA`
 - `CURATED.TABLE_USA`
 - `CURATED.TABLE_AUSTRALIA`
+- `CURATED.TABLE_PHILIPPINES`
+- `CURATED.TABLE_CANADA`
+
+Query the `CURATED.V_TABLE_*` views for up-to-date Age and Stale Member values.
 
 ## 5. Identity Management – Assumptions
 
@@ -219,7 +223,7 @@ For high-volume data processing:
 
 1. Execute `00_environment_setup.sql`.
 2. Execute `01_create_tables.sql`.
-3. Configure the Python environment and Snowflake credentials in `.env`.
+3. Run `pip install -r requirements.txt`, then copy `.env.example` to `.env` and fill it in.
 4. Place the input files in the local `data/` directory.
 5. Run `python/ingest_members.py`.
 6. Run `python/ingest_redemptions.py`.
@@ -261,12 +265,11 @@ The automated SQL test suite in `tests/test_data_quality.sql` includes 10 checks
 - Missing redemption transaction IDs.
 - Negative redemption miles.
 
-All 10 automated checks passed against the processed assessment sample data.
+The suite also checks the expected sample counts: India 4, USA 4, Australia 3, Philippines 1, Canada 1, and 2 redemptions totalling 17,000 miles.
 
 Potential future improvements:
 
 - Add dedicated test scenarios for country movement.
 - Add test cases for late-arriving and out-of-order source files.
-- Add scheduled stale-member refresh.
 - Improve ingestion monitoring and failure recovery.
 - Add CI/CD for SQL and Python changes.
