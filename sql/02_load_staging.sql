@@ -100,9 +100,7 @@ WITH SOURCE_DATA AS
 
         CASE
             WHEN SOURCE_COUNTRY = 'AUS'
-                THEN TRY_TO_DATE(
-                    NULLIF(RAW_RECORD:"Date of Birth"::VARCHAR, 'NULL')
-                )
+                THEN TRY_TO_TIMESTAMP_NTZ(NULLIF(RAW_RECORD:"Date of Birth"::VARCHAR, 'NULL'))::DATE
             WHEN SOURCE_COUNTRY = 'IND'
                 THEN TRY_TO_DATE(
                     RAW_RECORD:"DOB"::VARCHAR,
@@ -113,9 +111,7 @@ WITH SOURCE_DATA AS
 
         CASE
             WHEN SOURCE_COUNTRY = 'AUS'
-                THEN TRY_TO_DATE(
-                    RAW_RECORD:"Date of Enrollment"::VARCHAR
-                )
+                THEN TRY_TO_TIMESTAMP_NTZ(RAW_RECORD:"Date of Enrollment"::VARCHAR)::DATE
             WHEN SOURCE_COUNTRY = 'IND'
                 THEN TRY_TO_DATE(
                     RAW_RECORD:"EnrollmentDate"::VARCHAR,
@@ -134,9 +130,7 @@ WITH SOURCE_DATA AS
 
         CASE
             WHEN SOURCE_COUNTRY = 'AUS'
-                THEN TRY_TO_DATE(
-                    RAW_RECORD:"Date of Flight"::VARCHAR
-                )
+                THEN TRY_TO_TIMESTAMP_NTZ(RAW_RECORD:"Date of Flight"::VARCHAR)::DATE
             WHEN SOURCE_COUNTRY = 'IND'
                 THEN TRY_TO_DATE(
                     RAW_RECORD:"Flight Date"::VARCHAR,
@@ -264,11 +258,6 @@ VALIDATED AS
                     NULL
                 ),
                 IFF(
-                    MEMBER_ID IS NULL,
-                    'MISSING_ACTUAL_MEMBER_ID',
-                    NULL
-                ),
-                IFF(
                     ENROLLMENT_DATE IS NULL,
                     'MISSING_OR_INVALID_ENROLLMENT_DATE',
                     NULL
@@ -291,6 +280,54 @@ VALIDATED AS
 
     FROM CALCULATED
 )
+
+
+-- ============================================================
+-- SECTION 04: INSERT TRANSFORMED DATA INTO STAGING
+-- ============================================================
+
+SELECT
+    GLOBAL_MEMBER_KEY,
+    SOURCE_COUNTRY,
+    SOURCE_ROW_ID,
+    MEMBER_NAME,
+    MEMBER_ID,
+    ENROLLMENT_DATE,
+    FLIGHT_DATE,
+    TIER_CODE,
+    AGENT_NAME,
+    STATE,
+    COUNTRY,
+    POST_CODE,
+    DOB,
+    IS_ACTIVE,
+    INDIVIDUAL_OR_CORPORATE,
+    AGE,
+    STALE_MEMBER,
+    SOURCE_FILE,
+    SOURCE_FILE_TS,
+    SOURCE_ROW_NUMBER,
+    BATCH_ID,
+    RECORD_HASH,
+
+    IFF(
+        ARRAY_SIZE(DQ_ERRORS) = 0,
+        'VALID',
+        'INVALID'
+    ) AS DQ_STATUS,
+
+    DQ_ERRORS
+
+FROM VALIDATED T
+
+WHERE NOT EXISTS
+(
+    SELECT 1
+    FROM SKYPOINTS_DB.STG.MEMBER_PROFILE S
+    WHERE S.SOURCE_COUNTRY = T.SOURCE_COUNTRY
+      AND S.SOURCE_ROW_ID = T.SOURCE_ROW_ID
+      AND S.BATCH_ID = T.BATCH_ID
+);
 
 
 -- ============================================================
@@ -361,7 +398,7 @@ CALCULATED AS
 (
     SELECT
         MEMBER_ID AS GLOBAL_MEMBER_KEY,
-        COUNTRY_CODE AS SOURCE_COUNTRY,
+        IFF(COUNTRY_CODE = 'AU', 'AUS', COUNTRY_CODE) AS SOURCE_COUNTRY,
         NULL::VARCHAR AS SOURCE_ROW_ID,
         MEMBER_NAME,
         MEMBER_ID,
@@ -454,54 +491,6 @@ WHERE NOT EXISTS
       AND S.SOURCE_FILE = T.SOURCE_FILE
       AND S.BATCH_ID = T.BATCH_ID
 );
-
--- ============================================================
--- SECTION 04: INSERT TRANSFORMED DATA INTO STAGING
--- ============================================================
-
-SELECT
-    GLOBAL_MEMBER_KEY,
-    SOURCE_COUNTRY,
-    SOURCE_ROW_ID,
-    MEMBER_NAME,
-    MEMBER_ID,
-    ENROLLMENT_DATE,
-    FLIGHT_DATE,
-    TIER_CODE,
-    AGENT_NAME,
-    STATE,
-    COUNTRY,
-    POST_CODE,
-    DOB,
-    IS_ACTIVE,
-    INDIVIDUAL_OR_CORPORATE,
-    AGE,
-    STALE_MEMBER,
-    SOURCE_FILE,
-    SOURCE_FILE_TS,
-    SOURCE_ROW_NUMBER,
-    BATCH_ID,
-    RECORD_HASH,
-
-    IFF(
-        ARRAY_SIZE(DQ_ERRORS) = 0,
-        'VALID',
-        'INVALID'
-    ) AS DQ_STATUS,
-
-    DQ_ERRORS
-
-FROM VALIDATED T
-
-WHERE NOT EXISTS
-(
-    SELECT 1
-    FROM SKYPOINTS_DB.STG.MEMBER_PROFILE S
-    WHERE S.SOURCE_COUNTRY = T.SOURCE_COUNTRY
-      AND S.SOURCE_ROW_ID = T.SOURCE_ROW_ID
-      AND S.BATCH_ID = T.BATCH_ID
-);
-
 
 -- ============================================================
 -- SECTION 05: VERIFY STAGING RECORD COUNTS
