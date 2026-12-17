@@ -43,17 +43,14 @@ SkyPoints-Data-Engineering/
 ├── tests/
 │   └── test_data_quality.sql
 │
-├── data/
-│   ├── USA.csv
-│   ├── IND.csv
-│   ├── AUS.xlsx
-│   ├── member_profile_sample.txt
-│   └── redemption_feed.json
-│
 ├── requirements.txt
 ├── .gitignore
 └── README.md
 ```
+
+**Note:** Input sample files are maintained locally in the `data/` directory and excluded from GitHub using `.gitignore`.
+
+---
 
 ## 4. Data Architecture
 
@@ -125,17 +122,19 @@ The source does not provide a row-level update timestamp.
 
 The following approach is adopted:
 
-1. Use the timestamp embedded in the source filename as the source-record ordering timestamp.
+1. Use `SOURCE_FILE_TS` as the source-record ordering timestamp.
 2. For multiple records of the same member in one file, use the higher source row number as the later record.
 3. When comparing records across files, use the source file timestamp.
 4. If two records have the same timestamp, use source row number as a deterministic tie-breaker where applicable.
 5. A late-arriving file with an older source timestamp should not overwrite a newer member record.
 
-The current-country table should contain only the latest valid record for a member.
+The curated `MEMBER_CURRENT` table uses MERGE logic to maintain the latest valid record for members with canonical `MEMBER_ID`.
 
-When a member changes country, the latest country becomes the member's current country. The member should appear in only that country's current table. Historical records may be retained separately.
+Country-specific tables are maintained based on the member's current source country. Older country records for canonical members are removed from the current-country tables when a newer country record is processed.
 
-**Limitation:** The supplied country files do not contain a reliable cross-reference to the H/D `Member_Id`. Therefore, identity-based country movement cannot safely be inferred for those records without an approved mapping.
+**Limitation:** The supplied country files do not contain a reliable cross-reference to the H/D `Member_Id`. Therefore, identity-based country movement cannot safely be inferred for those records without an approved mapping. The country movement logic is implemented for records with canonical member identifiers, but the supplied sample data does not provide an end-to-end country-movement scenario to demonstrate it.
+
+---
 
 ## 7. Age and Stale Member Calculation
 
@@ -193,13 +192,16 @@ Invalid records are identified using `DQ_STATUS` and `DQ_ERRORS`.
 
 ## 10. Incremental Ingestion and Idempotency
 
-Python ingestion scripts generate a batch ID using the source filename, source timestamp and file content hash.
+Python ingestion scripts generate batch identifiers using source metadata and file content.
 
 Previously loaded batches are skipped to avoid unnecessary duplicate ingestion.
 
-Staging and transformation steps also use source metadata to identify previously processed records.
+Staging and transformation steps also use source metadata and business keys to identify previously processed records.
 
-For production use, incremental processing should be combined with appropriate source identity keys and latest-record merge logic.
+The member transformation uses MERGE logic for canonical member records and source metadata for country-file records.
+
+---
+
 
 ## 11. Scalability Considerations
 
@@ -217,34 +219,54 @@ For high-volume data processing:
 
 1. Execute `00_environment_setup.sql`.
 2. Execute `01_create_tables.sql`.
-3. Configure Python environment and Snowflake credentials in `.env`.
-4. Run `python/ingest_members.py`.
-5. Run `python/ingest_redemptions.py`.
-6. Execute `02_load_staging.sql`.
-7. Execute `03_transform_members.sql`.
-8. Execute `04_redemption_transform.sql`.
-9. Execute `05_data_validations.sql`.
-10. Review validation results and curated tables.
+3. Configure the Python environment and Snowflake credentials in `.env`.
+4. Place the input files in the local `data/` directory.
+5. Run `python/ingest_members.py`.
+6. Run `python/ingest_redemptions.py`.
+7. Execute `02_load_staging.sql`.
+8. Execute `03_transform_members.sql`.
+9. Execute `04_redemption_transform.sql`.
+10. Execute `05_data_validations.sql`.
+11. Execute `tests/test_data_quality.sql` and review the test results.
 
-Do not commit `.env` or credentials to GitHub.
+Do not commit `.env`, credentials or restricted source data to GitHub.
+
+---
+
 
 ## 13. Assumptions and Limitations
 
-- H/D `Member_Id` is the canonical member identifier.
+- H/D `Member_Id` is the canonical member identifier, based on clarification received from Incubyte.
 - Country-file serial IDs are not globally unique.
 - DOB is optional.
-- Filename timestamps are used for source ordering.
-- The sample files without embedded timestamps use a configured sample timestamp.
+- `SOURCE_FILE_TS` is used for source-record ordering.
+- Sample files without embedded timestamps use a configured sample timestamp.
 - Stale-member reference date is the current date.
 - Country movement requires a reliable canonical member identifier.
 - No identity is inferred solely from matching member names or country-local serial IDs.
 - Historical country records can be retained separately from current member records.
+- The supplied sample data does not demonstrate an actual country movement or newer-versus-older file scenario end to end.
 
-## 14. Future Improvements
+---
 
-- Implement and test latest-record-wins processing using Snowflake MERGE.
-- Implement automated country movement handling for members with canonical IDs.
-- Add automated test cases for duplicate, late-arriving and out-of-order records.
+## 14. Automated Testing and Future Improvements
+
+The automated SQL test suite in `tests/test_data_quality.sql` includes 10 checks covering:
+
+- Duplicate canonical member IDs.
+- Missing member names.
+- Age calculation and NULL DOB handling.
+- Country-specific table correctness.
+- Duplicate redemption transaction IDs.
+- Missing redemption transaction IDs.
+- Negative redemption miles.
+
+All 10 automated checks passed against the processed assessment sample data.
+
+Potential future improvements:
+
+- Add dedicated test scenarios for country movement.
+- Add test cases for late-arriving and out-of-order source files.
 - Add scheduled stale-member refresh.
 - Improve ingestion monitoring and failure recovery.
 - Add CI/CD for SQL and Python changes.
